@@ -25,6 +25,16 @@ final class LicenceServer
         return $this->base.'/avisaas/key-exchange';
     }
 
+    public function adminCheckoutStartUrl(): string
+    {
+        return $this->base.'/avisaas/admin-checkout/start';
+    }
+
+    public function adminCheckoutCollectUrl(): string
+    {
+        return $this->base.'/avisaas/admin-checkout/collect';
+    }
+
     private function resolveBase(?string $override): string
     {
         $trimmed = trim((string) $override);

@@ -25,7 +25,12 @@
                 @break
             @case('buy')
             @case('renew')
-                @if ($status['price'] !== null)<span class="price">{{ $status['price'] }}</span> @endif<a class="btn buy" href="{{ $status['href'] }}" target="_blank" rel="noopener noreferrer">{{ ucfirst($status['action']) }}</a>
+                @if ($status['price'] !== null)<span class="price">{{ $status['price'] }}</span> @endif
+                @if ($canInstall && $payment !== null)
+                    <button type="button" class="btn buy" data-connector-pay="{{ $row['key'] }}">{{ $payment['label'] }}</button>
+                @else
+                    <a class="btn buy" href="{{ $status['href'] }}" target="_blank" rel="noopener noreferrer">{{ ucfirst($status['action']) }}</a>
+                @endif
                 @break
         @endswitch
 

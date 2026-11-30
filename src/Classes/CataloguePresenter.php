@@ -48,7 +48,7 @@ final class CataloguePresenter
                 'licence_state' => $this->licenceState($product),
                 'disabled' => in_array($state, self::INSTALLED_STATES, true) && isset($disabled[strtolower($composerPackage)]),
                 'is_theme' => $this->isTheme($composerPackage),
-            ] + $details;
+            ] + $this->posActive($details, $pos) + $details;
         }
 
         return $rows;
@@ -63,7 +63,46 @@ final class CataloguePresenter
             'author' => $this->text($product['author'] ?? null),
             'price' => is_array($product['price'] ?? null) ? PriceLabel::parse($product['price']) : null,
             'requires' => $this->strings($product['requires'] ?? null),
+            'options' => $product['key'] === self::POS_KEY ? $this->options($product['options'] ?? null) : null,
         ], fn (mixed $value): bool => $value !== null);
+    }
+
+    private function options(mixed $value): ?array
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            return null;
+        }
+
+        $options = array_values(array_filter(array_map($this->option(...), $value)));
+
+        return $options === [] ? null : $options;
+    }
+
+    private function option(mixed $option): ?array
+    {
+        if (!is_array($option)) {
+            return null;
+        }
+
+        $key = $this->text($option['key'] ?? null);
+        $name = $this->text($option['name'] ?? null);
+        $price = is_array($option['price'] ?? null) ? PriceLabel::parse($option['price']) : null;
+
+        if ($key === null || $name === null || $price === null) {
+            return null;
+        }
+
+        return ['key' => $key, 'name' => $name, 'price' => $price, 'on_sale' => ($option['on_sale'] ?? null) === true];
+    }
+
+    private function requiresPos(array $details): bool
+    {
+        return in_array(self::POS_KEY, $details['requires'] ?? [], true);
+    }
+
+    private function posActive(array $details, array $pos): array
+    {
+        return $this->requiresPos($details) ? ['pos_active' => $pos['active']] : [];
     }
 
     private function saleState(string $state, mixed $buyUrl, array $details, array $pos): array
@@ -76,7 +115,7 @@ final class CataloguePresenter
             return ['not_on_sale', $buyUrl];
         }
 
-        if (in_array(self::POS_KEY, $details['requires'] ?? [], true) && !$pos['active']) {
+        if ($this->requiresPos($details) && !$pos['active']) {
             return ['needs_pos', $pos['buy_url']];
         }
 

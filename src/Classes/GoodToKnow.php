@@ -4,13 +4,25 @@ namespace AviSaaS\Connector\Classes;
 
 final class GoodToKnow
 {
-    private const TERMS_URL = 'https://avisaas.com/terms-conditions';
+    public const TERMS_URL = 'https://avisaas.com/terms-conditions';
+
+    public const NEEDS_POS_LINE = 'Needs Point of Sale: it runs inside Point of Sale.';
 
     private const POS_KEY = 'pos';
 
     private const CATALOGUE_DETAIL_KEYS = ['on_sale', 'description', 'screenshots', 'author', 'price', 'requires'];
 
     public function __construct(private readonly ?string $domain) {}
+
+    public static function renewsLine(string $period): string
+    {
+        return 'Renews every '.$period.' until you cancel.';
+    }
+
+    public static function oneWebsiteLine(?string $domain): string
+    {
+        return 'The key works on one website'.(SiteDomain::isUsable($domain) ? ': '.$domain : '').'.';
+    }
 
     public function facts(array $row): array
     {
@@ -26,16 +38,16 @@ final class GoodToKnow
 
         if (!$free && $price !== null && ($row['state'] ?? null) !== 'not_on_sale') {
             $lines[] = 'Prices before tax. Tax is added at payment where it applies.';
-            $lines[] = 'Renews every '.$price['period'].' until you cancel.';
+            $lines[] = self::renewsLine($price['period']);
         }
 
         if (!$free) {
             $lines[] = 'Updates and downloads until the paid date.';
-            $lines[] = 'The key works on one website'.(SiteDomain::isUsable($this->domain) ? ': '.$this->domain : '').'.';
+            $lines[] = self::oneWebsiteLine($this->domain);
         }
 
         if (in_array(self::POS_KEY, $row['requires'] ?? [], true)) {
-            $lines[] = 'Needs Point of Sale: it runs inside Point of Sale.';
+            $lines[] = self::NEEDS_POS_LINE;
         }
 
         $lines[] = ($version === '' ? '' : 'Version '.$version.' · ').'Works with TastyIgniter 4';

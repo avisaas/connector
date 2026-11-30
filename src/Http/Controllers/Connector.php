@@ -28,6 +28,13 @@ use AviSaaS\Connector\Classes\MarketplaceFeed;
 use AviSaaS\Connector\Classes\MarketplaceReleases;
 use AviSaaS\Connector\Classes\MarketplaceSelf;
 use AviSaaS\Connector\Classes\OwnedProductCount;
+use AviSaaS\Connector\Classes\PaymentCollectClient;
+use AviSaaS\Connector\Classes\PaymentOutcome;
+use AviSaaS\Connector\Classes\PaymentPurchase;
+use AviSaaS\Connector\Classes\PaymentSecrets;
+use AviSaaS\Connector\Classes\PaymentStartClient;
+use AviSaaS\Connector\Classes\PaymentTerms;
+use AviSaaS\Connector\Classes\PaymentWindow;
 use AviSaaS\Connector\Classes\RowStatus;
 use AviSaaS\Connector\Classes\SelfUpdateReply;
 use AviSaaS\Connector\Classes\SilentReconnectWindow;
@@ -65,6 +72,10 @@ class Connector extends AdminController
     private const DELETE_NOT_ALLOWED_MESSAGE = 'You are not allowed to delete extensions.';
 
     private const CHANGE_REFUSED_MESSAGE = "This extension can't be changed from here right now. Reload the page.";
+
+    private const PAY_NOT_ALLOWED_MESSAGE = 'You are not allowed to buy or renew extensions.';
+
+    private const PAYMENT_REFUSED_MESSAGE = "This can't be bought from here right now. Reload the page.";
 
     private const FAIL_VERBS = ['install' => 'installed', 'update' => 'updated', 'delete' => 'deleted'];
 
@@ -253,6 +264,95 @@ class Connector extends AdminController
         };
     }
 
+    public function onStartPayment(): array
+    {
+        throw_unless($this->canInstall(), FlashException::error(self::PAY_NOT_ALLOWED_MESSAGE));
+
+        $domain = $this->currentDomain();
+
+        if (!SiteDomain::isUsable($domain)) {
+            return $this->paymentRefusal(self::DOMAIN_NOT_USABLE_MESSAGE);
+        }
+
+        [$entry, , $rows] = $this->lookUpEntry(post('product'));
+
+        $purchases = new PaymentPurchase($rows);
+        $purchase = $entry === null ? null : $purchases->purchase($entry['row'], $entry['status']['action'], post('choice'));
+
+        if ($purchase === null) {
+            return $this->paymentRefusal(self::PAYMENT_REFUSED_MESSAGE);
+        }
+
+        $licenceKey = CentralLicenseKey::get();
+        $secret = PaymentSecrets::generate();
+        $started = (new PaymentStartClient())->start($this->licenceServer()->adminCheckoutStartUrl(), $licenceKey, $domain, $secret, $purchase);
+
+        if (!$started->isStarted()) {
+            return $this->paymentRefusal((string) $started->message());
+        }
+
+        $payment = $started->payment();
+        $terms = (new PaymentTerms($domain, $this->timezone()))->present($payment, $purchase, $entry['row']['label'], $licenceKey !== null, $purchases->posRenews());
+
+        (new PaymentSecrets(session()->driver()))->remember($payment['session_id'], $secret, $purchase, $licenceKey !== null, $terms['renewsOn']);
+
+        return ['payment' => [
+            'ok' => true,
+            'session_id' => $payment['session_id'],
+            'client_secret' => $payment['client_secret'],
+            'publishable_key' => $payment['publishable_key'],
+        ] + $terms];
+    }
+
+    public function onCollectPayment(): array
+    {
+        throw_unless($this->canInstall(), FlashException::error(self::PAY_NOT_ALLOWED_MESSAGE));
+
+        $sessionId = post('session_id');
+        $secrets = new PaymentSecrets(session()->driver());
+        $secret = PaymentSecrets::isPaymentId($sessionId) ? $secrets->secretFor($sessionId) : null;
+        $purchase = $secret === null ? null : $secrets->purchaseFor($sessionId);
+        $domain = $this->currentDomain();
+
+        if ($secret === null || $purchase === null || !SiteDomain::isUsable($domain)) {
+            return ['collect' => (new PaymentOutcome())->keyByEmail()];
+        }
+
+        $renewsOn = $secrets->renewsOnFor($sessionId);
+
+        if ($secrets->wasKeyHolder($sessionId)) {
+            $licenceKey = CentralLicenseKey::get();
+
+            return ['collect' => $this->paymentOutcome($purchase, $renewsOn)->forKeyHolder($licenceKey === null ? null : substr($licenceKey, -4))];
+        }
+
+        $collected = (new PaymentCollectClient())->collect($this->licenceServer()->adminCheckoutCollectUrl(), $sessionId, $secret, $domain);
+        $exchange = $collected->mayConnect(CentralLicenseKey::get())
+            ? (new KeyExchangeClient())->exchange($this->exchangeUrl(), $collected->licenceKey(), $domain)
+            : null;
+
+        if ($exchange?->isConnected()) {
+            $this->saveConnection($collected->licenceKey(), $exchange);
+        }
+
+        return ['collect' => $this->paymentOutcome($purchase, $renewsOn)->forNewBuyer($collected, $exchange)];
+    }
+
+    private function paymentOutcome(string $purchase, ?string $renewsOn): PaymentOutcome
+    {
+        $rows = $this->catalogueRows();
+
+        $installed = array_column(array_filter($rows, fn (array $row): bool => in_array($row['state'], ['installed', 'update_available'], true)), 'key');
+        $installable = array_values(array_diff(PaymentPurchase::boughtKeys($purchase, $rows), $installed));
+
+        return new PaymentOutcome($installable, array_column($rows, 'label', 'key'), $renewsOn);
+    }
+
+    private function paymentRefusal(string $message): array
+    {
+        return ['payment' => ['ok' => false, 'message' => $message]];
+    }
+
     private function runComposer(string $action): array|RedirectResponse
     {
         throw_unless($this->canInstall(), FlashException::error(self::NOT_ALLOWED_MESSAGE));
@@ -352,12 +452,7 @@ class Connector extends AdminController
     private function lookUpEntry(mixed $key): array
     {
         $result = $this->fetchCatalogue();
-
-        try {
-            $list = $result['ok'] && is_string($key) ? $this->buildList($result['document']) : null;
-        } catch (\InvalidArgumentException) {
-            $list = null;
-        }
+        $list = is_string($key) ? $this->builtList($result) : null;
 
         foreach ($list['entries'] ?? [] as $entry) {
             if ($entry['kind'] === 'row' && $entry['row']['key'] === $key) {
@@ -368,6 +463,20 @@ class Connector extends AdminController
         }
 
         return [null, null, []];
+    }
+
+    private function catalogueRows(): array
+    {
+        return array_column($this->builtList($this->fetchCatalogue())['entries'] ?? [], 'row');
+    }
+
+    private function builtList(array $result): ?array
+    {
+        try {
+            return $result['ok'] ? $this->buildList($result['document']) : null;
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
     }
 
     private function failBox(array $entry, string $action, ComposerRunResult $result, ?string $repositoryUrl, ?string $credential, ?bool $purge = null): array
@@ -399,6 +508,7 @@ class Connector extends AdminController
             'status' => $entry['status'],
             'sub' => $entry['sub'],
             'grouped' => $entry['grouped'],
+            'payment' => $entry['payment'],
             'canInstall' => $this->canInstall(),
             'canToggle' => $this->canToggle(),
             'notice' => $notice,
@@ -428,7 +538,17 @@ class Connector extends AdminController
             (new CataloguePresenter())->present($document, $installed->versions(), $installed->disabled()),
         );
 
-        return (new ExtensionList(new RowStatus($this->timezone())))->build($rows);
+        $list = (new ExtensionList(new RowStatus($this->timezone())))->build($rows);
+        $windows = new PaymentWindow(new PaymentPurchase(array_column($list['entries'], 'row')));
+
+        $list['entries'] = array_map(
+            fn (array $entry): array => $entry['kind'] === 'row'
+                ? $entry + ['payment' => $windows->describe($entry['row'], $entry['status']['action'])]
+                : $entry,
+            $list['entries'],
+        );
+
+        return $list;
     }
 
     private function timezone(): mixed
@@ -562,14 +682,19 @@ class Connector extends AdminController
     private function fetchCatalogue(): array
     {
         return (new CatalogueClient())->fetch(
-            (new LicenceServer(config('avisaas-connector.licence_server')))->catalogueUrl(),
+            $this->licenceServer()->catalogueUrl(),
             Settings::get('download_credential'),
         );
     }
 
     private function exchangeUrl(): string
     {
-        return (new LicenceServer(config('avisaas-connector.licence_server')))->exchangeUrl();
+        return $this->licenceServer()->exchangeUrl();
+    }
+
+    private function licenceServer(): LicenceServer
+    {
+        return new LicenceServer(config('avisaas-connector.licence_server'));
     }
 
     private function currentDomain(): ?string

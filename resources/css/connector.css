@@ -189,12 +189,33 @@
 .avisaas-connector .dlg .shots img { flex: none; height: 140px; width: auto; border-radius: 8px; border: 1px solid var(--at-border); background: var(--at-surface-2); }
 .avisaas-connector .know { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--at-border); border-radius: 8px; background: var(--at-surface-2); }
 .avisaas-connector .know h4 { margin: 0; font-size: 13px; font-weight: 600; }
-.avisaas-connector .know ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--at-muted); font-size: 12.5px; }
-.avisaas-connector .know a { color: var(--at-primary); }
+.avisaas-connector :is(.know ul, .pay-lines) { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--at-muted); font-size: 12.5px; }
+.avisaas-connector :is(.know, .pay-lines) a { color: var(--at-primary); }
 .avisaas-connector .dev { font-size: 12.5px; color: var(--at-muted); }
 .avisaas-connector .dev summary { cursor: pointer; }
 .avisaas-connector .dev .mono { display: block; margin-top: 6px; font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .avisaas-connector .dev .cmd { margin-top: 8px; }
+
+.avisaas-connector dialog.dlg.pay { width: min(920px, calc(100% - 32px)); }
+.avisaas-connector .pay-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.avisaas-connector .pay-side { padding: 24px; display: grid; gap: 16px; align-content: start; background: var(--at-surface-2); border-left: 1px solid var(--at-border); }
+.avisaas-connector .pay-form { display: grid; gap: 14px; }
+.avisaas-connector .pay-pick { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.avisaas-connector .pay-pick legend { float: none; width: auto; margin: 0 0 6px; padding: 0; font-size: 13px; font-weight: 600; }
+.avisaas-connector .pay-pick label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 8px 10px; border: 1px solid var(--at-border); border-radius: 8px; background: var(--at-surface); cursor: pointer; }
+.avisaas-connector .pay-pick label:has(input:checked) { border-color: var(--at-primary); box-shadow: 0 0 0 2px var(--at-primary-soft); }
+.avisaas-connector .pay-pick label:has(input:disabled) { opacity: .6; cursor: default; }
+.avisaas-connector .pay-pick .pp { color: var(--at-muted); font-variant-numeric: tabular-nums; }
+.avisaas-connector .pay-pick small { grid-column: 2 / -1; color: var(--at-muted); }
+.avisaas-connector .pay-msg { margin: 0; font-size: 12.5px; color: var(--at-muted); }
+.avisaas-connector .pay-msg.err { color: var(--bad); }
+.avisaas-connector .pay-done { display: grid; gap: 10px; }
+.avisaas-connector .pay-title { margin: 0; font-weight: 600; color: var(--ok); }
+.avisaas-connector .pay-line { margin: 0; font-size: 12.5px; color: var(--at-muted); }
+.avisaas-connector .pay-key { display: grid; gap: 6px; }
+.avisaas-connector .pay-keycap { margin: 0; font-size: 12.5px; color: var(--at-muted); }
+.avisaas-connector .pay-keyval { display: block; padding: 10px 12px; border: 1px solid var(--at-border); border-radius: 8px; background: var(--at-surface); color: var(--at-text); font-family: ui-monospace, monospace; font-size: 13px; letter-spacing: .02em; overflow-wrap: anywhere; cursor: pointer; }
+.avisaas-connector :is(.pay-msg, .pay-done):empty { display: none; }
 
 @media (max-width: 860px) {
     .avisaas-connector .ext-row, .avisaas-connector .ext-row.sub { grid-template-columns: 44px minmax(0, 1fr); }
@@ -204,6 +225,11 @@
     .avisaas-connector .ac { justify-content: flex-start; flex-wrap: wrap; }
     .avisaas-connector .menu { right: auto; left: 62px; }
     .avisaas-connector .group { padding-left: 18px; }
+}
+
+@media (max-width: 720px) {
+    .avisaas-connector .pay-grid { grid-template-columns: minmax(0, 1fr); }
+    .avisaas-connector .pay-side { border-left: 0; border-top: 1px solid var(--at-border); }
 }
 
 @media (prefers-reduced-motion: reduce) {

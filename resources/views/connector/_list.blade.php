@@ -29,7 +29,7 @@
         @if ($entry['kind'] === 'group')
             <div class="group">{{ $entry['label'] }}</div>
         @else
-            @include('avisaas.connector::connector._row', ['row' => $entry['row'], 'status' => $entry['status'], 'sub' => $entry['sub'], 'grouped' => $entry['grouped'], 'notice' => null, 'fail' => null])
+            @include('avisaas.connector::connector._row', ['row' => $entry['row'], 'status' => $entry['status'], 'sub' => $entry['sub'], 'grouped' => $entry['grouped'], 'payment' => $entry['payment'], 'notice' => null, 'fail' => null])
         @endif
     @endforeach
 </div>
@@ -40,5 +40,9 @@
 @foreach ($list['entries'] as $entry)
     @if ($entry['kind'] === 'row')
         @include('avisaas.connector::connector._details', ['row' => $entry['row'], 'status' => $entry['status']])
+
+        @if ($canInstall && $entry['payment'] !== null)
+            @include('avisaas.connector::connector._payment', ['row' => $entry['row'], 'status' => $entry['status'], 'payment' => $entry['payment']])
+        @endif
     @endif
 @endforeach

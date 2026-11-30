@@ -23,9 +23,14 @@ final class PriceLabel
 
     public static function display(array $price): string
     {
-        $symbol = self::SYMBOLS[$price['currency']] ?? $price['currency'].' ';
-        $amount = number_format($price['amount'] / 100, $price['amount'] % 100 === 0 ? 0 : 2);
+        return ($price['from'] ? 'from ' : '').self::money($price['amount'], $price['currency']).' / '.$price['period'];
+    }
 
-        return ($price['from'] ? 'from ' : '').$symbol.$amount.' / '.$price['period'];
+    public static function money(int $cents, string $currency): string
+    {
+        $symbol = self::SYMBOLS[$currency] ?? $currency.' ';
+        $amount = number_format($cents / 100, $cents % 100 === 0 ? 0 : 2);
+
+        return $symbol.$amount;
     }
 }
