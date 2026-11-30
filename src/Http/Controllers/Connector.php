@@ -15,14 +15,21 @@ use AviSaaS\Connector\Classes\ConnectionState;
 use AviSaaS\Connector\Classes\DeleteRefusal;
 use AviSaaS\Connector\Classes\ExtensionList;
 use AviSaaS\Connector\Classes\FlashText;
+use AviSaaS\Connector\Classes\GitTree;
+use AviSaaS\Connector\Classes\GoodToKnow;
+use AviSaaS\Connector\Classes\HandCopyMove;
 use AviSaaS\Connector\Classes\InstallInstructions;
 use AviSaaS\Connector\Classes\InstalledPackages;
 use AviSaaS\Connector\Classes\KeyExchangeClient;
 use AviSaaS\Connector\Classes\KeyExchangeResult;
 use AviSaaS\Connector\Classes\KeyMask;
 use AviSaaS\Connector\Classes\LicenceServer;
+use AviSaaS\Connector\Classes\MarketplaceFeed;
+use AviSaaS\Connector\Classes\MarketplaceReleases;
+use AviSaaS\Connector\Classes\MarketplaceSelf;
 use AviSaaS\Connector\Classes\OwnedProductCount;
 use AviSaaS\Connector\Classes\RowStatus;
+use AviSaaS\Connector\Classes\SelfUpdateReply;
 use AviSaaS\Connector\Classes\SilentReconnectWindow;
 use AviSaaS\Connector\Classes\SiteDomain;
 use AviSaaS\Connector\Classes\ThemeActivation;
@@ -32,6 +39,7 @@ use Igniter\Admin\Facades\AdminMenu;
 use Igniter\Admin\Facades\Template;
 use Igniter\Flame\Composer\Manager;
 use Igniter\Flame\Exception\FlashException;
+use Igniter\Flame\Support\Facades\Igniter;
 use Igniter\Main\Classes\ThemeManager;
 use Igniter\System\Classes\ExtensionManager;
 use Illuminate\Http\RedirectResponse;
@@ -108,7 +116,12 @@ class Connector extends AdminController
         $this->vars['canInstall'] = $this->canInstall();
         $this->vars['canToggle'] = $this->canToggle();
         $this->vars['installInstructions'] = new InstallInstructions(is_string($repositoryUrl) ? $repositoryUrl : null);
+        $this->vars['goodToKnow'] = new GoodToKnow($this->currentDomain());
         $this->vars['catalogueAsOf'] = (new CatalogueFreshness())->display($catalogueSyncedAt, $this->timezone());
+        $this->vars['connectorVersion'] = $this->connectorVersion();
+        $this->vars['tastyVersion'] = $this->tastyVersion();
+        $this->vars['self'] = $this->marketplaceSelf();
+        $this->vars['selfIcon'] = $this->connectorIcon();
 
         if (!$identified) {
             $this->vars['message'] = $catalogue['reasonMessage'];
@@ -176,6 +189,25 @@ class Connector extends AdminController
     public function onUpdate(): array|RedirectResponse
     {
         return $this->runComposer('update');
+    }
+
+    public function onSelfUpdate(): array|RedirectResponse
+    {
+        throw_unless($this->canInstall(), FlashException::error(self::NOT_ALLOWED_MESSAGE));
+
+        $self = $this->marketplaceSelf();
+
+        if (($refusal = SelfUpdateReply::refusal($self)) !== null) {
+            return $refusal;
+        }
+
+        $result = resolve(ComposerRun::class)->requireSelf(MarketplaceFeed::PACKAGE, $self->offered, $this->handCopyRoot(), $this->downloadCredential());
+
+        return match ($result->kind) {
+            ComposerRunKind::Done => $this->redirectWithSuccess(MarketplaceSelf::LABEL.' updated to '.$self->offered),
+            ComposerRunKind::Busy => SelfUpdateReply::busy(self::BUSY_MESSAGE),
+            ComposerRunKind::Failed => SelfUpdateReply::failed($result),
+        };
     }
 
     public function onEnable(): array|RedirectResponse
@@ -348,8 +380,10 @@ class Connector extends AdminController
             'verb' => self::FAIL_VERBS[$action],
             'restored' => $result->restored,
             'notStarted' => $result->notStarted,
+            'needsRepair' => $result->needsRepair,
             'reason' => $result->reason,
             'lines' => match (true) {
+                $result->needsRepair => $instructions->repairLines(),
                 $action === 'delete' => [$instructions->removeCommand($package)],
                 $result->restored => $instructions->fallbackLines($package, Settings::get('composer_files_written') !== false, $credential),
                 default => [InstallInstructions::FINISH_COMMAND],
@@ -400,6 +434,63 @@ class Connector extends AdminController
     private function timezone(): mixed
     {
         return setting('timezone', config('app.timezone'));
+    }
+
+    
+    
+    private function connectorVersion(): ?string
+    {
+        $composer = $this->ownComposer();
+
+        return !empty($composer['version']) ? (string) $composer['version'] : null;
+    }
+
+    private function connectorIcon(): ?array
+    {
+        $icon = $this->ownComposer()['extra']['tastyigniter-extension']['icon'] ?? null;
+
+        return is_array($icon) ? $icon : null;
+    }
+
+    private function ownComposer(): array
+    {
+        $composer = json_decode((string) @file_get_contents(dirname(__DIR__, 3).'/composer.json'), true);
+
+        return is_array($composer) ? $composer : [];
+    }
+
+    private function marketplaceSelf(): ?MarketplaceSelf
+    {
+        $running = $this->connectorVersion();
+
+        if ($running === null) {
+            return null;
+        }
+
+        $releases = (new MarketplaceFeed((string) config('avisaas-connector.version_feed')))->versions();
+
+        return new MarketplaceSelf(
+            $running,
+            MarketplaceReleases::newestInstallable($releases, $running, PHP_VERSION, $this->tastyVersion()),
+            GitTree::contains(dirname(__DIR__, 3), base_path()),
+            $this->canInstall(),
+        );
+    }
+
+    private function handCopyRoot(): ?string
+    {
+        $root = dirname(__DIR__, 3);
+
+        return HandCopyMove::isHand($root, Igniter::extensionsPath()) ? $root : null;
+    }
+
+    private function tastyVersion(): ?string
+    {
+        if (!\Composer\InstalledVersions::isInstalled('tastyigniter/core')) {
+            return null;
+        }
+
+        return ltrim((string) \Composer\InstalledVersions::getPrettyVersion('tastyigniter/core'), 'v') ?: null;
     }
 
     private function licenceCardError(bool $wasConnected, string $message): array

@@ -6,7 +6,7 @@ final class RowStatus
 {
     private const INSTALLED_STATES = ['installed', 'update_available'];
 
-    private const NOT_OWNED_STATES = ['buyable', 'unavailable'];
+    private const NOT_OWNED_STATES = ['buyable', 'unavailable', 'not_on_sale', 'needs_pos'];
 
     public function __construct(
         private readonly mixed $timezone,
@@ -27,7 +27,13 @@ final class RowStatus
             }
         }
 
-        return $status + ['href' => $href, 'installed' => $installed, 'tabs' => $this->tabs($row, $installed)];
+        return $status + [
+            'href' => $href,
+            'installed' => $installed,
+            'tabs' => $this->tabs($row, $installed),
+            'price' => $this->price($row),
+            'screenshots' => $this->screenshots($row),
+        ];
     }
 
     private function resolve(array $row, bool $installed): array
@@ -51,6 +57,8 @@ final class RowStatus
             'owned_coming_soon' => $this->status('own', null, 'Coming soon', $this->withUpdatesUntil($row, 'Not installed'), null),
             'owned_unknown_package' => $this->status('own', null, 'Owned', $this->withUpdatesUntil($row, 'Install status unknown'), null),
             'free_not_installed' => $this->status('ok', null, 'Free', $this->latestLine($row), $row['composer_package'] === null ? null : 'install'),
+            'not_on_sale' => $this->status('mute', null, 'Coming soon', $this->latestLine($row), null),
+            'needs_pos' => $this->status('mute', 'fa-link', 'Needs Point of Sale', $this->latestLine($row), 'buy'),
             default => $this->status('mute', null, 'Not owned', $this->latestLine($row), 'buy'),
         };
     }
@@ -116,6 +124,18 @@ final class RowStatus
         $version = (string) $row['advertised_version'];
 
         return $version === '' ? null : 'Latest '.$version;
+    }
+
+    private function price(array $row): ?string
+    {
+        $price = $row['price'] ?? null;
+
+        return $row['state'] === 'buyable' && ($row['on_sale'] ?? null) === true && $price !== null ? PriceLabel::display($price) : null;
+    }
+
+    private function screenshots(array $row): array
+    {
+        return array_values(array_filter(array_map($this->safeUrl(...), $row['screenshots'] ?? [])));
     }
 
     private function safeUrl(mixed $url): ?string

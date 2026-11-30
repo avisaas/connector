@@ -25,7 +25,7 @@
                 @break
             @case('buy')
             @case('renew')
-                <a class="btn buy" href="{{ $status['href'] }}" target="_blank" rel="noopener noreferrer">{{ ucfirst($status['action']) }}</a>
+                @if ($status['price'] !== null)<span class="price">{{ $status['price'] }}</span> @endif<a class="btn buy" href="{{ $status['href'] }}" target="_blank" rel="noopener noreferrer">{{ ucfirst($status['action']) }}</a>
                 @break
         @endswitch
 
@@ -45,6 +45,8 @@
             <h4><i class="fa fa-triangle-exclamation"></i> {{ $row['label'] }} could not be {{ $fail['verb'] }} from here</h4>
             @if ($fail['notStarted'])
                 <p>Nothing changed on your site.</p>
+            @elseif ($fail['needsRepair'])
+                <p>Your site may not be working right now. It could not be put back automatically.</p>
             @elseif ($fail['restored'])
                 <p>Nothing changed: your site was restored from the backup taken a moment ago.</p>
             @elseif ($fail['action'] === 'delete')

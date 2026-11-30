@@ -93,14 +93,15 @@
         }
     }
 
-    var handlers = { install: 'onInstall', update: 'onUpdate', delete: 'onDelete' };
+    var handlers = { install: 'onInstall', update: 'onUpdate', 'self-update': 'onSelfUpdate', delete: 'onDelete' };
     var toggles = { enable: 'onEnable', disable: 'onDisable' };
-    var verbs = { install: 'Installing', update: 'Updating', delete: 'Deleting' };
+    var verbs = { install: 'Installing', update: 'Updating', 'self-update': 'Updating', delete: 'Deleting' };
+    var stopped = { 'self-update': 'update', delete: 'delete' };
     var failedMessage = 'Something went wrong. Reload the page and try again.';
     var savedRows = {};
 
     function stoppedMessage(action) {
-        return 'The page stopped waiting, but the ' + (action === 'delete' ? 'delete' : 'install') + ' may still be running. Reload this page in a few minutes to see the result.';
+        return 'The page stopped waiting, but the ' + (stopped[action] || 'install') + ' may still be running. Reload this page in a few minutes to see the result.';
     }
 
     function rowFor(key) {
@@ -170,6 +171,36 @@
         row.appendChild(note);
     }
 
+    function showSelfFail(key, reply, name) {
+        var row = rowFor(key);
+        var fail = make('div', 'fail');
+        var heading = make('h4');
+        var acts = make('div', 'acts');
+        var dismiss = make('button', 'btn ghost', 'Dismiss');
+
+        fail.setAttribute('role', 'alert');
+        heading.appendChild(make('i', 'fa fa-triangle-exclamation'));
+        heading.appendChild(document.createTextNode(' ' + name + ' could not be updated from here'));
+        fail.appendChild(heading);
+        fail.appendChild(make('p', '', reply.message));
+
+        if (reply.state === 'failed' || reply.state === 'busy') {
+            var again = make('button', 'btn', 'Try again');
+
+            again.setAttribute('type', 'button');
+            again.setAttribute('data-connector-action', 'self-update');
+            again.setAttribute('data-product', key);
+            again.setAttribute('data-name', name);
+            acts.appendChild(again);
+        }
+
+        dismiss.setAttribute('type', 'button');
+        dismiss.setAttribute('data-connector-dismiss', '');
+        acts.appendChild(dismiss);
+        fail.appendChild(acts);
+        row.appendChild(fail);
+    }
+
     function showFlash(jqXHR) {
         var flash = jqXHR.responseJSON && jqXHR.responseJSON.X_IGNITER_FLASH_MESSAGES;
 
@@ -184,14 +215,19 @@
         return true;
     }
 
-    function settle(key, action) {
+    function settle(key, action, reply, name) {
         setActionsDisabled(false);
 
         var row = rowFor(key);
 
         if (row && row.querySelector('.progress')) {
             restoreRow(key);
-            showNote(key, stoppedMessage(action));
+
+            if (reply) {
+                showSelfFail(key, reply, name);
+            } else {
+                showNote(key, stoppedMessage(action));
+            }
         }
     }
 
@@ -205,6 +241,7 @@
     function startRun(button) {
         var action = button.getAttribute('data-connector-action');
         var key = button.getAttribute('data-product');
+        var name = button.getAttribute('data-name');
         var row = rowFor(key);
 
         if (!handlers[action] || !row || !window.jQuery) {
@@ -231,7 +268,7 @@
             node.remove();
         });
 
-        row.querySelector('.st').replaceWith(progressSlot(verbs[action] + ' ' + button.getAttribute('data-name') + '. This can take a few minutes. Don\'t close this page.'));
+        row.querySelector('.st').replaceWith(progressSlot(verbs[action] + ' ' + name + '. This can take a few minutes. Don\'t close this page.'));
         setActionsDisabled(true);
 
         window.jQuery(row).request(handlers[action], {
@@ -243,7 +280,7 @@
             },
         }).always(function (data) {
             if (!(data && data.X_IGNITER_REDIRECT)) {
-                settle(key, action);
+                settle(key, action, data && data.avisaasSelfUpdate, name);
             }
         });
     }
@@ -374,4 +411,16 @@
             open.focus();
         }
     });
+
+    document.addEventListener('error', function (event) {
+        var shots = event.target instanceof HTMLImageElement ? event.target.closest(scope + '.shots') : null;
+
+        if (shots) {
+            event.target.remove();
+
+            if (!shots.querySelector('img')) {
+                shots.remove();
+            }
+        }
+    }, true);
 })();

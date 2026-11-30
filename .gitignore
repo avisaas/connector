@@ -6,6 +6,10 @@ tests/
 composer.lock
 .DS_Store
 *.backup
+*.bak
+*.orig
+*.rej
+*.patch
 .defaults-seeded
 .translations-table-created
 *.md

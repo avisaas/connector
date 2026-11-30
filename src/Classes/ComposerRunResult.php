@@ -16,6 +16,7 @@ final class ComposerRunResult
         public readonly bool $restored = false,
         public readonly ?string $reason = null,
         public readonly bool $notStarted = false,
+        public readonly bool $needsRepair = false,
     ) {}
 
     public static function done(): self
@@ -36,5 +37,10 @@ final class ComposerRunResult
     public static function notStarted(string $reason): self
     {
         return new self(ComposerRunKind::Failed, restored: true, reason: $reason, notStarted: true);
+    }
+
+    public static function needsRepair(string $reason): self
+    {
+        return new self(ComposerRunKind::Failed, restored: false, reason: $reason, needsRepair: true);
     }
 }

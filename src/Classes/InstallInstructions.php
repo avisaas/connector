@@ -27,6 +27,11 @@ final class InstallInstructions
         ];
     }
 
+    public function repairLines(): array
+    {
+        return ['composer install --no-dev', self::FINISH_COMMAND];
+    }
+
     private function setupLines(bool $composerFilesWritten, ?string $credential): array
     {
         if ($composerFilesWritten || !$this->hasUsableRepository() || $credential === null || $credential === '') {

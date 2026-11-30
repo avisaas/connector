@@ -6,6 +6,13 @@
                 <p>Buy, install and update avisaas extensions for your restaurant.</p>
             </div>
             <div class="right">
+                @if (!empty($connectorVersion) || !empty($tastyVersion))
+                    <span class="asof">
+                        @if (!empty($connectorVersion))Marketplace v{{ $connectorVersion }}@endif
+                        @if (!empty($connectorVersion) && !empty($tastyVersion)) · @endif
+                        @if (!empty($tastyVersion))TastyIgniter v{{ $tastyVersion }}@endif
+                    </span>
+                @endif
                 @if (!empty($catalogueAsOf))
                     <span class="asof">{{ $catalogueAsOf }}</span>
                 @endif

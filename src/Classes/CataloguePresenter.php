@@ -6,6 +6,12 @@ final class CataloguePresenter
 {
     private const INSTALLED_STATES = ['installed', 'update_available'];
 
+    private const BASE_NOT_OWNED_STATES = ['buyable', 'unavailable'];
+
+    private const POS_KEY = 'pos';
+
+    private const MAX_SCREENSHOTS = 6;
+
     public function present(array $document, array $installedVersions, array $disabledPackages = []): array
     {
         $this->assertShape($document);
@@ -16,21 +22,24 @@ final class CataloguePresenter
         }
 
         $disabled = array_flip(array_map('strtolower', $disabledPackages));
+        $pos = $this->posAvailability($document['products']);
 
         $rows = [];
 
         foreach ($document['products'] as $product) {
             $this->assertProduct($product, $document['identified']);
 
+            $details = $this->details($product);
             $advertisedVersion = $this->nullableString($product['advertised_version'] ?? null);
             [$state, $installedVersion] = $this->resolveInstallState($product, $installed, $advertisedVersion);
+            [$state, $buyUrl] = $this->saleState($state, $product['buy_url'] ?? null, $details, $pos);
             $composerPackage = $product['composer_package'] ?? null;
 
             $rows[] = [
                 'key' => $product['key'],
                 'label' => $product['label'],
                 'composer_package' => $composerPackage,
-                'buy_url' => $product['buy_url'] ?? null,
+                'buy_url' => $buyUrl,
                 'icon' => $this->nullableArray($product['icon'] ?? null),
                 'installed_version' => $installedVersion,
                 'advertised_version' => $advertisedVersion,
@@ -39,10 +48,50 @@ final class CataloguePresenter
                 'licence_state' => $this->licenceState($product),
                 'disabled' => in_array($state, self::INSTALLED_STATES, true) && isset($disabled[strtolower($composerPackage)]),
                 'is_theme' => $this->isTheme($composerPackage),
-            ];
+            ] + $details;
         }
 
         return $rows;
+    }
+
+    private function details(array $product): array
+    {
+        return array_filter([
+            'on_sale' => $this->nullableBool($product['on_sale'] ?? null),
+            'description' => $this->text($product['description'] ?? null),
+            'screenshots' => $this->strings($product['screenshots'] ?? null, self::MAX_SCREENSHOTS),
+            'author' => $this->text($product['author'] ?? null),
+            'price' => is_array($product['price'] ?? null) ? PriceLabel::parse($product['price']) : null,
+            'requires' => $this->strings($product['requires'] ?? null),
+        ], fn (mixed $value): bool => $value !== null);
+    }
+
+    private function saleState(string $state, mixed $buyUrl, array $details, array $pos): array
+    {
+        if (!in_array($state, self::BASE_NOT_OWNED_STATES, true)) {
+            return [$state, $buyUrl];
+        }
+
+        if (($details['on_sale'] ?? null) === false) {
+            return ['not_on_sale', $buyUrl];
+        }
+
+        if (in_array(self::POS_KEY, $details['requires'] ?? [], true) && !$pos['active']) {
+            return ['needs_pos', $pos['buy_url']];
+        }
+
+        return [$state, $buyUrl];
+    }
+
+    private function posAvailability(array $products): array
+    {
+        foreach ($products as $product) {
+            if (is_array($product) && ($product['key'] ?? null) === self::POS_KEY && is_bool($product['owned'] ?? null)) {
+                return ['active' => $this->licenceState($product) === 'active', 'buy_url' => $product['buy_url'] ?? null];
+            }
+        }
+
+        return ['active' => false, 'buy_url' => null];
     }
 
     private function resolveInstallState(array $product, array $installed, ?string $advertisedVersion): array
@@ -131,6 +180,29 @@ final class CataloguePresenter
     private function nullableString(mixed $value): ?string
     {
         return is_string($value) ? $value : null;
+    }
+
+    private function nullableBool(mixed $value): ?bool
+    {
+        return is_bool($value) ? $value : null;
+    }
+
+    private function text(mixed $value): ?string
+    {
+        $text = is_string($value) ? trim($value) : '';
+
+        return $text === '' ? null : $text;
+    }
+
+    private function strings(mixed $value, ?int $limit = null): ?array
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            return null;
+        }
+
+        $strings = array_slice(array_values(array_filter($value, fn (mixed $item): bool => is_string($item) && $item !== '')), 0, $limit);
+
+        return $strings === [] ? null : $strings;
     }
 
     private function nullableArray(mixed $value): ?array

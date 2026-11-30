@@ -6,6 +6,24 @@
     @endforeach
 </div>
 
+@if ($self !== null)
+    <div class="ext-row" id="connector-row-self">
+        @include('avisaas.connector::connector._tile', ['icon' => $selfIcon])
+
+        <div class="nm">{{ $self->title() }}</div>
+
+        <div class="st">
+            <span class="pill {{ $self->tone() }}">{{ $self->statusLabel() }}</span>
+        </div>
+
+        @if ($self->canUpdate)
+            <div class="ac">
+                <button type="button" class="btn primary" data-connector-action="self-update" data-product="self" data-name="{{ $self::LABEL }}"><i class="fa fa-arrow-up"></i> Update</button>
+            </div>
+        @endif
+    </div>
+@endif
+
 <div data-connector-entries>
     @foreach ($list['entries'] as $entry)
         @if ($entry['kind'] === 'group')
