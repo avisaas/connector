@@ -5,6 +5,7 @@ namespace AviSaaS\Connector\Classes;
 use Closure;
 use Igniter\Flame\Composer\Manager;
 use Igniter\Flame\Database\Model;
+use Igniter\Flame\Support\Facades\Igniter;
 use Igniter\Main\Classes\ThemeManager;
 use Igniter\System\Actions\SettingsModel;
 use Igniter\System\Classes\ExtensionManager;
@@ -40,9 +41,9 @@ final class ComposerRun
         private readonly CacheHelper $cache,
     ) {}
 
-    public function requirePackage(string $package, ?string $credential): ComposerRunResult
+    public function requirePackage(string $package, ?string $credential, ?string $handCopyRoot = null): ComposerRunResult
     {
-        return $this->locked(fn (): ComposerRunResult => $this->execute($package, $credential));
+        return $this->locked(fn (): ComposerRunResult => $this->execute($package, $credential, $handCopyRoot));
     }
 
     public function requireSelf(string $package, string $offered, ?string $handCopyRoot, ?string $credential = null): ComposerRunResult
@@ -80,33 +81,60 @@ final class ComposerRun
 
     
     
+    
     private function clearingCompiledLists(Closure $step): void
     {
-        $this->cache->clearCompiled();
+        $this->clearLists();
 
         try {
             $step();
         } finally {
-            $this->cache->clearCompiled();
+            $this->clearLists();
         }
     }
 
-    private function execute(string $package, ?string $credential): ComposerRunResult
+    private function clearLists(): void
+    {
+        $this->cache->clearCompiled();
+
+        foreach (glob(base_path('bootstrap/cache/routes-v*.php')) ?: [] as $routes) {
+            @unlink($routes);
+        }
+    }
+
+    private function execute(string $package, ?string $credential, ?string $handCopyRoot): ComposerRunResult
     {
         
         class_exists(ComposerRunResult::class);
         class_exists(ComposerFailureReason::class);
 
         $before = $this->snapshot();
+        $manifests = $this->manifests();
+        $handCopy = $handCopyRoot === null ? null : new HandCopyMove($handCopyRoot, storage_path('app/avi-backups'));
+
+        try {
+            $handCopy?->away();
+        } catch (\Throwable $throwable) {
+            logger()->error('avisaas connector: moving the old copy of '.$package.' out of the way failed: '.$throwable::class.': '.$throwable->getMessage());
+
+            return ComposerRunResult::notStarted(self::NOT_MOVED);
+        }
 
         try {
             $this->clearingCompiledLists(fn () => $this->composer->install([$package]));
         } catch (\Throwable $throwable) {
-            return $this->restoreAfterFailure($package, $this->failureReason($throwable, 'require', $package, $credential), $before, $credential);
+            return $this->restoreAfterFailure($package, $this->failureReason($throwable, 'require', $package, $credential), $before, $credential, $handCopy);
+        }
+
+        if ($handCopy !== null && !$this->boots()) {
+            logger()->error('avisaas connector: '.$package.' was installed, but the shop does not boot with it');
+            $this->writeManifests($manifests);
+
+            return $this->restoreAfterFailure($package, self::SETUP_FAILED, $before, $credential, $handCopy);
         }
 
         try {
-            $this->setUp($package);
+            $this->setUp($package, $handCopy !== null);
         } catch (\Throwable $throwable) {
             logger()->error('avisaas connector: '.$package.' was downloaded but setting it up failed: '.$throwable::class.': '.ComposerFailureReason::redact($throwable->getMessage(), $credential));
 
@@ -418,7 +446,8 @@ final class ComposerRun
         return ComposerFailureReason::COULD_NOT_RUN;
     }
 
-    private function setUp(string $package): void
+    
+    private function setUp(string $package, bool $migrationsMoved): void
     {
         $wanted = strtolower($package);
 
@@ -445,6 +474,11 @@ final class ComposerRun
             }
 
             $this->extensions->loadExtension($path);
+
+            if ($migrationsMoved && is_dir($path.'/database/migrations')) {
+                Igniter::loadMigrationsFrom($path.'/database/migrations', $code);
+            }
+
             $this->extensions->installExtension($code, $version);
 
             return;

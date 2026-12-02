@@ -367,9 +367,15 @@ class Connector extends AdminController
             return $this->rowResponse($entry, notice: self::REFUSED_MESSAGE);
         }
 
+        $handCopy = $entry['row']['is_theme'] || $package === MarketplaceFeed::PACKAGE ? null : HandCopyMove::locate($package, Igniter::extensionsPath());
+
+        if ($handCopy !== null && ($refusal = HandCopyMove::refusal($handCopy)) !== null) {
+            return $this->rowResponse($entry, notice: $refusal);
+        }
+
         $credential = $this->downloadCredential();
 
-        $result = resolve(ComposerRun::class)->requirePackage($package, $credential);
+        $result = resolve(ComposerRun::class)->requirePackage($package, $credential, $handCopy);
 
         return match ($result->kind) {
             ComposerRunKind::Done => redirect(admin_url('avisaas/connector')),
