@@ -2,6 +2,7 @@
 
 namespace AviSaaS\Connector;
 
+use AviSaaS\Connector\Classes\AttachmentName;
 use AviSaaS\Connector\Classes\InstallReport;
 use Igniter\Flame\Support\Facades\Igniter;
 use Igniter\System\Classes\BaseExtension;
@@ -26,6 +27,8 @@ class Extension extends BaseExtension
 
         
         Route::get('avisaas-install-check/connector', [InstallReport::class, 'answer']);
+
+        AttachmentName::register();
 
         $this->app->make(InstallReport::class)->sendIfDue();
     }
