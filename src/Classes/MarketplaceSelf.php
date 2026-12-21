@@ -13,10 +13,18 @@ final class MarketplaceSelf
 
     public readonly bool $canUpdate;
 
-    public function __construct(string $version, public readonly ?string $offered, bool $insideGit, bool $canInstall)
+    public readonly ?string $note;
+
+    public function __construct(string $version, public readonly ?string $offered, bool $developerCopy, bool $canInstall)
     {
         $this->version = ltrim($version, 'v');
-        $this->canUpdate = $offered !== null && preg_match(self::OFFERED, $offered) === 1 && !$insideGit && $canInstall;
+        $this->canUpdate = $offered !== null && preg_match(self::OFFERED, $offered) === 1 && !$developerCopy && $canInstall;
+        $this->note = match (true) {
+            $offered === null || $this->canUpdate => null,
+            $developerCopy => 'This copy is a developer folder, so update it with git or Composer.',
+            !$canInstall => 'Ask an administrator with the Updates permission to update it.',
+            default => null,
+        };
     }
 
     public function title(): string

@@ -598,7 +598,7 @@ class Connector extends AdminController
         return new MarketplaceSelf(
             $running,
             MarketplaceReleases::newestInstallable($releases, $running, PHP_VERSION, $this->tastyVersion()),
-            GitTree::contains(dirname(__DIR__, 3), base_path()),
+            GitTree::isDeveloperCopy(dirname(__DIR__, 3), base_path('vendor'), base_path()),
             $this->canInstall(),
         );
     }

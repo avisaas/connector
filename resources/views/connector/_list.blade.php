@@ -21,6 +21,10 @@
                 <button type="button" class="btn primary" data-connector-action="self-update" data-product="self" data-name="{{ $self::LABEL }}"><i class="fa fa-arrow-up"></i> Update</button>
             </div>
         @endif
+
+        @if ($self->note !== null)
+            <p class="note" role="status">{{ $self->note }}</p>
+        @endif
     </div>
 @endif
 
